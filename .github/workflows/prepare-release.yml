@@ -40,13 +40,13 @@ jobs:
             exit 1
           fi
 
-      - name: Validate RELEASE_APP_ID variable
+      - name: Validate RELEASE_APP_CLIENT_ID variable
         env:
-          APP_ID: ${{ vars.RELEASE_APP_ID }}
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$APP_ID" ]; then
-            echo "Error: Organization variable RELEASE_APP_ID is not set. Configure RELEASE_APP_ID with the GitHub App ID." >&2
+          if [ -z "$CLIENT_ID" ]; then
+            echo "Error: Organization variable RELEASE_APP_CLIENT_ID is not set. Configure RELEASE_APP_CLIENT_ID with the GitHub App's Client ID." >&2
             exit 1
           fi
 
@@ -54,7 +54,7 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.app-private-key }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

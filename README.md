@@ -103,7 +103,7 @@ Release PRs are created using an organization GitHub App rather than `GITHUB_TOK
    - Generate a private key for the App. Store the original key file in 1Password.
    - In organization settings (**Settings** → **Secrets and variables** → **Actions**):
      - Add organization secret: `RELEASE_APP_PRIVATE_KEY` (containing the private key PEM, with repository access set to **"All repositories"**).
-     - Add organization variable: `RELEASE_APP_ID` (containing the App's numeric ID, with repository access set to **"All repositories"**).
+     - Add organization variable: `RELEASE_APP_CLIENT_ID` (containing the App's Client ID, shown on the App's settings page, with repository access set to **"All repositories"**).
 
 ### Repository Visibility
 
