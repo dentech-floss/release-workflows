@@ -8,20 +8,22 @@ The release process is split into two reusable workflows:
 
 1. **`prepare-release.yml`** (manual trigger):
    - Triggered on the default branch (`master`) with a chosen version bump (`patch` or `minor`).
+   - Authenticates using a dedicated organization GitHub App token.
    - Determines the latest semver tag (`vX.Y.Z`), calculates the next version, and verifies no conflicting tag, remote branch, or open release PR exists.
    - Reads the Go module path from `go.mod` and updates the install line (`<module>@vX.Y.Z`) in `README.md`.
-   - Commits the README update on a new branch `release/vX.Y.Z` as `github-actions[bot]` and pushes the branch.
-   - Generates release notes and opens a release pull request targeting the default branch.
+   - Commits the README update on a new branch `release/vX.Y.Z` as the GitHub App bot user and pushes the branch.
+   - Generates release notes and opens a release pull request targeting the default branch. If opening the PR fails, the remote branch is automatically deleted.
 2. **`tag-release.yml`** (automated on PR merge):
    - Triggers when a pull request is merged into the default branch.
    - Verifies the PR branch starts with `release/v`, originates from the same repository (rejecting forks), and extracts/validates the semver version tag.
+   - Identifies the previous semver tag and passes it as `--notes-start-tag` so release notes cover only changes since the last version.
    - Tags the merge commit and publishes a GitHub release with automatically generated release notes.
 
 ```
 Run workflow (workflow_dispatch)
          │
          ▼
-PR release/vX.Y.Z opened
+PR release/vX.Y.Z opened by GitHub App
          │
          ▼
 Review & Merge PR into master
@@ -60,11 +62,12 @@ jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch'
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     uses: dentech-floss/release-workflows/.github/workflows/prepare-release.yml@v1
     with:
       bump: ${{ inputs.bump }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   tag:
     if: github.event_name == 'pull_request'
@@ -83,10 +86,28 @@ jobs:
 
 ## Required Settings
 
-1. **Allow GitHub Actions to create and approve pull requests:**
-   - In repository or organization settings: **Settings** → **Actions** → **General** → **Workflow permissions**, enable **"Allow GitHub Actions to create and approve pull requests"**.
-2. **Repository Visibility:**
-   - This `release-workflows` repository must remain public. Public repositories cannot call reusable workflows located in private repositories.
+### GitHub App Setup
+
+Release PRs are created using an organization GitHub App rather than `GITHUB_TOKEN`. This avoids enabling "Allow GitHub Actions to create and approve pull requests", ensures the App cannot approve pull requests it authored itself, and ensures that PRs created by the App trigger other workflows (such as CI status checks).
+
+1. **Create the GitHub App:**
+   - In organization settings, go to **Developer settings** → **GitHub Apps** → **New GitHub App**.
+   - Disable Webhooks (uncheck "Active").
+   - Set Repository permissions:
+     - **Contents:** Read & write
+     - **Pull requests:** Read & write
+     - *(Metadata: Read-only is implicit)*
+   - Install the App on the organization, selecting **"Only select repositories"** to grant access only to the library repositories.
+
+2. **Configure Secrets and Variables:**
+   - Generate a private key for the App. Store the original key file in 1Password.
+   - In organization settings (**Settings** → **Secrets and variables** → **Actions**):
+     - Add repository secret: `RELEASE_APP_PRIVATE_KEY` (containing the private key PEM, with repository access limited to the library repos).
+     - Add repository variable: `RELEASE_APP_ID` (containing the App's numeric ID, with repository access limited to the library repos).
+
+### Repository Visibility
+
+This `release-workflows` repository must remain public. Public repositories cannot call reusable workflows located in private repositories.
 
 ## Limitations
 

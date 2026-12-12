@@ -23,11 +23,12 @@ jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch'
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     uses: dentech-floss/release-workflows/.github/workflows/prepare-release.yml@v1
     with:
       bump: ${{ inputs.bump }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   tag:
     if: github.event_name == 'pull_request'

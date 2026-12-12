@@ -36,11 +36,30 @@ jobs:
             exit 1
           fi
 
-          RELEASE_URL=$(gh release create "$version" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$MERGE_COMMIT_SHA" \
-            --generate-notes \
-            --title "$version")
+          RAW_TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' || true)
+          VALID_TAGS=$(printf '%s\n' "$RAW_TAGS" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+
+          PREV_TAG=""
+          if [ -n "$VALID_TAGS" ]; then
+            PREV_TAG=$(printf '%s\n%s\n' "$VALID_TAGS" "$version" | sort -u -V | awk -v ver="$version" '
+              $1 == ver { print prev; exit }
+              { prev = $1 }
+            ')
+          fi
+
+          RELEASE_ARGS=(
+            "$version"
+            --repo "$GITHUB_REPOSITORY"
+            --target "$MERGE_COMMIT_SHA"
+            --generate-notes
+            --title "$version"
+          )
+
+          if [ -n "$PREV_TAG" ]; then
+            RELEASE_ARGS+=(--notes-start-tag "$PREV_TAG")
+          fi
+
+          RELEASE_URL=$(gh release create "${RELEASE_ARGS[@]}")
 
           {
             printf '## Release Published\n\n'

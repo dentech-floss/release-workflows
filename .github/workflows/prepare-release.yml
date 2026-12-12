@@ -12,10 +12,13 @@ on:
         required: false
         type: string
         default: "README.md"
+    secrets:
+      app-private-key:
+        required: true
+        description: "Private key of the release GitHub App"
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   prepare:
@@ -34,14 +37,35 @@ jobs:
             exit 1
           fi
 
+      - name: Validate RELEASE_APP_ID variable
+        env:
+          APP_ID: ${{ vars.RELEASE_APP_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_ID" ]; then
+            echo "Error: Organization variable RELEASE_APP_ID is not set. Configure RELEASE_APP_ID with the GitHub App ID." >&2
+            exit 1
+          fi
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
 
       - name: Prepare release and open PR
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           BUMP: ${{ inputs.bump }}
           README_PATH: ${{ inputs.readme-path }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -129,12 +153,26 @@ jobs:
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BOT_NAME="${APP_SLUG}[bot]"
+          BOT_USER_ID=$(gh api "/users/${BOT_NAME}" --jq .id)
+          if [ -z "$BOT_USER_ID" ]; then
+            echo "Error: Could not retrieve GitHub user ID for '${BOT_NAME}'." >&2
+            exit 1
+          fi
+          BOT_EMAIL="${BOT_USER_ID}+${BOT_NAME}@users.noreply.github.com"
+
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
           git checkout -b "release/$NEXT_VERSION"
           git add "$README_PATH"
           git commit -m "docs(readme): bump install example to $NEXT_VERSION"
           git push origin "release/$NEXT_VERSION"
+
+          cleanup_branch() {
+            echo "Error: Failure occurred after pushing branch; deleting remote branch 'release/$NEXT_VERSION'..." >&2
+            git push origin --delete "release/$NEXT_VERSION" || true
+          }
+          trap cleanup_branch EXIT
 
           NOTES=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="$NEXT_VERSION" \
@@ -155,6 +193,8 @@ jobs:
             --title "chore(release): $NEXT_VERSION" \
             --body-file "$PR_BODY_FILE")
           rm -f "$PR_BODY_FILE"
+
+          trap - EXIT
 
           {
             printf '## Release Prepared\n\n'
