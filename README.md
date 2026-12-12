@@ -112,7 +112,7 @@ This `releasebot` repository must remain public. Public repositories cannot call
 ## Security Considerations
 
 - **Shared App credentials:** Every repository can read the App private key (`RELEASE_APP_PRIVATE_KEY`), and the App is installed on all repositories. Anyone with write access to any `dentech-floss` repository could therefore mint a token for another repository or copy the key.
-- **Accepted risk:** The App's permissions are strictly limited to writing branches and pull requests. The default branch (`master`) in every repository is protected by the `default-branch-review` ruleset and requires a human approval before merging. Furthermore, everyone with write access already has write access to these repositories.
+- **Accepted risk:** With `Contents: write` the App can push branches, create tags, and create releases on any commit, including commits on unreviewed branches, in every repository it is installed on. For a Go module, pushing a tag publishes the version permanently (`proxy.golang.org` / `sum.golang.org`). Only `master` is protected by `default-branch-review` (human approval required). This is accepted because everyone with write access can already push tags and branches; the extra risk is a leaked key that keeps working after someone leaves, covered by the residual-risk bullet below.
 - **Residual risk & mitigation:** A copied key would keep working after a contributor leaves. To mitigate this, the App is part of the quarterly access review, and the private key is rotated whenever someone with write access to `dentech-floss` leaves.
 
 ## Limitations
@@ -120,9 +120,11 @@ This `releasebot` repository must remain public. Public repositories cannot call
 - **Patch and minor bumps only:** Major version bumps are not supported because Go modules require a `/vN` module path change in `go.mod`, which is a manual process.
 - **Go modules only:** Repositories must have a `go.mod` file with a `module <path>` line and a matching `<module>@vX.Y.Z` install line in `README.md`.
 - **Merge commit targeting:** The release tag is created on the PR merge commit. Any commits merged into the default branch before the release PR is merged will be included in the release.
+- **Next version only:** `tag-release.yml` only tags the next patch or minor version after the latest tag; any other `release/v*` branch fails after merge without creating a tag.
 
 ## Versioning
 
 - Caller workflows pin to the major version ref: `@v1`.
 - New releases of this repository are tagged as `v1.x.y`, and the floating `v1` tag is moved to point to the latest release.
+- `v*` tags in this repository are protected by a tag ruleset that blocks updating and deleting them; only organization admins can bypass it, so only admins can move `v1` (callers pass the App private key to the workflow at `@v1`).
 - Breaking changes will be published under `@v2`.

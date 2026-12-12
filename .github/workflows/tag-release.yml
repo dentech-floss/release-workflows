@@ -36,34 +36,35 @@ jobs:
             exit 1
           fi
 
-          RAW_TAGS=""
           if ! RAW_TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name'); then
-            echo "::warning::Could not list tags; release notes will not use --notes-start-tag"
-            RAW_TAGS=""
+            echo "Error: Could not list tags in $GITHUB_REPOSITORY, so the release version can't be verified. The pull request has been merged, but no tag or release was created. Re-run this job to retry." >&2
+            exit 1
           fi
           VALID_TAGS=$(printf '%s\n' "$RAW_TAGS" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
-
-          PREV_TAG=""
-          if [ -n "$VALID_TAGS" ]; then
-            PREV_TAG=$(printf '%s\n%s\n' "$VALID_TAGS" "$version" | sort -u -V | awk -v ver="$version" '
-              $1 == ver { print prev; exit }
-              { prev = $1 }
-            ')
+          if [ -z "$VALID_TAGS" ]; then
+            echo "Error: No semver tags matching '^v[0-9]+\.[0-9]+\.[0-9]+$' found in $GITHUB_REPOSITORY. The pull request has been merged, but no tag or release was created. An initial semver tag (e.g. v0.1.0) must exist." >&2
+            exit 1
           fi
 
-          RELEASE_ARGS=(
-            "$version"
-            --repo "$GITHUB_REPOSITORY"
-            --target "$MERGE_COMMIT_SHA"
-            --generate-notes
-            --title "$version"
-          )
+          LATEST_TAG=$(printf '%s\n' "$VALID_TAGS" | sort -V | tail -n 1)
 
-          if [ -n "$PREV_TAG" ]; then
-            RELEASE_ARGS+=(--notes-start-tag "$PREV_TAG")
+          LATEST_NUM="${LATEST_TAG#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$LATEST_NUM"
+
+          EXPECTED_PATCH="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          EXPECTED_MINOR="v${MAJOR}.$((MINOR + 1)).0"
+
+          if [ "$version" != "$EXPECTED_PATCH" ] && [ "$version" != "$EXPECTED_MINOR" ]; then
+            echo "Error: Version '$version' is not the next version after latest tag '$LATEST_TAG'. Expected '$EXPECTED_PATCH' (patch) or '$EXPECTED_MINOR' (minor). The pull request has been merged, but no tag or release was created. To fix: tag the correct version manually or open a new release PR via the Release workflow." >&2
+            exit 1
           fi
 
-          RELEASE_URL=$(gh release create "${RELEASE_ARGS[@]}")
+          RELEASE_URL=$(gh release create "$version" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$MERGE_COMMIT_SHA" \
+            --notes-start-tag "$LATEST_TAG" \
+            --generate-notes \
+            --title "$version")
 
           {
             printf '## Release Published\n\n'
