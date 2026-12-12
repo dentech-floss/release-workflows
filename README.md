@@ -1,4 +1,4 @@
-# release-workflows
+# releasebot
 
 Reusable GitHub Actions workflows for preparing and publishing releases across `dentech-floss` Go library repositories.
 
@@ -63,7 +63,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
-    uses: dentech-floss/release-workflows/.github/workflows/prepare-release.yml@v1
+    uses: dentech-floss/releasebot/.github/workflows/prepare-release.yml@v1
     with:
       bump: ${{ inputs.bump }}
     secrets:
@@ -73,7 +73,7 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: write
-    uses: dentech-floss/release-workflows/.github/workflows/tag-release.yml@v1
+    uses: dentech-floss/releasebot/.github/workflows/tag-release.yml@v1
 ```
 
 ### Running a Release
@@ -107,7 +107,7 @@ Release PRs are created using an organization GitHub App rather than `GITHUB_TOK
 
 ### Repository Visibility
 
-This `release-workflows` repository must remain public. Public repositories cannot call reusable workflows located in private repositories.
+This `releasebot` repository must remain public. Public repositories cannot call reusable workflows located in private repositories.
 
 ## Limitations
 
