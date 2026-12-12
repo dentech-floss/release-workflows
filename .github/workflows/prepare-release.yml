@@ -149,6 +149,15 @@ jobs:
             exit 1
           fi
 
+          README_REF=$(grep -E -o "$REGEX" "$README_PATH" | sed -n '1p')
+          README_VERSION="${README_REF#"${MODULE_PATH}@"}"
+
+          HIGHEST_VERSION=$(printf '%s\n%s\n' "$LATEST_TAG" "$README_VERSION" | sort -V | tail -n 1)
+          if [ "$README_VERSION" != "$LATEST_TAG" ] && [ "$HIGHEST_VERSION" = "$README_VERSION" ]; then
+            echo "Error: $README_PATH already references $README_VERSION, but the latest tag is $LATEST_TAG. The previous release PR was probably merged without being tagged. Re-run the failed \"Tag Release\" job for $README_VERSION (or tag it manually), then run this workflow again." >&2
+            exit 1
+          fi
+
           sed -E -i "s#${REGEX}#${MODULE_PATH}@${NEXT_VERSION}#g" "$README_PATH"
 
           if git diff --quiet "$README_PATH"; then

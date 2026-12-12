@@ -121,6 +121,7 @@ This `releasebot` repository must remain public. Public repositories cannot call
 - **Go modules only:** Repositories must have a `go.mod` file with a `module <path>` line and a matching `<module>@vX.Y.Z` install line in `README.md`.
 - **Merge commit targeting:** The release tag is created on the PR merge commit. Any commits merged into the default branch before the release PR is merged will be included in the release.
 - **Next version only:** `tag-release.yml` only tags the next patch or minor version after the latest tag; any other `release/v*` branch fails after merge without creating a tag.
+- **Untagged release guard:** The Release workflow refuses to prepare a new release while `README.md` references a version newer than the latest tag (a merged but untagged release); re-run the failed Tag Release job first.
 
 ## Versioning
 
