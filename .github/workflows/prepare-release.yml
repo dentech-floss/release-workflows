@@ -1,0 +1,164 @@
+name: Prepare Release
+
+on:
+  workflow_call:
+    inputs:
+      bump:
+        description: "Version bump type: patch or minor"
+        required: true
+        type: string
+      readme-path:
+        description: "Path to README file"
+        required: false
+        type: string
+        default: "README.md"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    name: Prepare release PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to run unless triggered on default branch
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "Error: prepare-release must be triggered on the default branch ('$DEFAULT_BRANCH'), but was triggered on '$REF_NAME'." >&2
+            echo "Switch to '$DEFAULT_BRANCH' and run the workflow again." >&2
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare release and open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          README_PATH: ${{ inputs.readme-path }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          case "$BUMP" in
+            patch|minor)
+              ;;
+            major)
+              echo "Error: Major version bumps are not supported because Go modules require a /vN module path change in go.mod, which is a manual process." >&2
+              exit 1
+              ;;
+            *)
+              echo "Error: Invalid bump input '$BUMP'. Allowed values are 'patch' or 'minor'." >&2
+              exit 1
+              ;;
+          esac
+
+          if [ ! -f "go.mod" ]; then
+            echo "Error: go.mod not found in repository root. This workflow only supports Go module repositories." >&2
+            exit 1
+          fi
+
+          MODULE_PATH=$(awk '$1 == "module" { print $2; exit }' go.mod)
+          if [ -z "$MODULE_PATH" ]; then
+            echo "Error: Could not determine Go module path from go.mod. Ensure go.mod contains a valid 'module <path>' line." >&2
+            exit 1
+          fi
+
+          if [ ! -f "$README_PATH" ]; then
+            echo "Error: README file not found at '$README_PATH'. Ensure the file exists or pass a valid readme-path input." >&2
+            exit 1
+          fi
+
+          TAGS=$(git tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          if [ -z "$TAGS" ]; then
+            echo "Error: No git tags matching '^v[0-9]+\.[0-9]+\.[0-9]+$' found in repository. Create an initial semver tag (e.g. v0.1.0) before running this workflow." >&2
+            exit 1
+          fi
+          LATEST_TAG=$(printf '%s\n' "$TAGS" | sort -V | tail -n 1)
+
+          VERSION="${LATEST_TAG#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+
+          case "$BUMP" in
+            patch)
+              NEXT_VERSION="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              ;;
+            minor)
+              NEXT_VERSION="v${MAJOR}.$((MINOR + 1)).0"
+              ;;
+          esac
+
+          if git rev-parse -q --verify "refs/tags/$NEXT_VERSION" >/dev/null 2>&1 || [ -n "$(git ls-remote --tags origin "refs/tags/$NEXT_VERSION")" ]; then
+            echo "Error: Tag '$NEXT_VERSION' already exists. Delete the tag or choose a different bump type." >&2
+            exit 1
+          fi
+
+          if [ -n "$(git ls-remote --heads origin "refs/heads/release/$NEXT_VERSION")" ]; then
+            echo "Error: Remote branch 'release/$NEXT_VERSION' already exists — merge or close the open release PR first, or delete the remote branch." >&2
+            exit 1
+          fi
+
+          OPEN_RELEASE_PRS=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json headRefName,url --jq '.[] | select(.headRefName | startswith("release/")) | "\(.headRefName) (\(.url))"')
+          if [ -n "$OPEN_RELEASE_PRS" ]; then
+            echo "Error: Found open pull request from a release/ branch:" >&2
+            printf '%s\n' "$OPEN_RELEASE_PRS" >&2
+            echo "Merge or close existing release pull requests before preparing a new release." >&2
+            exit 1
+          fi
+
+          ESCAPED_MODULE=$(printf '%s' "$MODULE_PATH" | sed 's/\./\\./g')
+          REGEX="${ESCAPED_MODULE}@v[0-9]+\.[0-9]+\.[0-9]+"
+
+          if ! grep -E -q "$REGEX" "$README_PATH"; then
+            echo "Error: No install reference matching '${MODULE_PATH}@vX.Y.Z' found in $README_PATH. Ensure $README_PATH contains an install example like 'go get ${MODULE_PATH}@vX.Y.Z'." >&2
+            exit 1
+          fi
+
+          sed -E -i "s#${REGEX}#${MODULE_PATH}@${NEXT_VERSION}#g" "$README_PATH"
+
+          if git diff --quiet "$README_PATH"; then
+            echo "Error: Updating $README_PATH produced no diff. The file may already be at ${NEXT_VERSION}." >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "release/$NEXT_VERSION"
+          git add "$README_PATH"
+          git commit -m "docs(readme): bump install example to $NEXT_VERSION"
+          git push origin "release/$NEXT_VERSION"
+
+          NOTES=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$NEXT_VERSION" \
+            -f previous_tag_name="$LATEST_TAG" \
+            -f target_commitish="$DEFAULT_BRANCH" \
+            --jq .body)
+
+          PR_BODY_FILE=$(mktemp)
+          {
+            printf 'Merging this PR tags %s (by tag-release.yml).\n\n' "$NEXT_VERSION"
+            printf '%s\n' "$NOTES"
+          } > "$PR_BODY_FILE"
+
+          PR_URL=$(gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base "$DEFAULT_BRANCH" \
+            --head "release/$NEXT_VERSION" \
+            --title "chore(release): $NEXT_VERSION" \
+            --body-file "$PR_BODY_FILE")
+          rm -f "$PR_BODY_FILE"
+
+          {
+            printf '## Release Prepared\n\n'
+            printf -- "- **Previous version:** \`%s\`\n" "$LATEST_TAG"
+            printf -- "- **New version:** \`%s\`\n" "$NEXT_VERSION"
+            printf -- "- **Pull Request:** %s\n" "$PR_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
