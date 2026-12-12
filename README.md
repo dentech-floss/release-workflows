@@ -109,6 +109,12 @@ Release PRs are created using an organization GitHub App rather than `GITHUB_TOK
 
 This `releasebot` repository must remain public. Public repositories cannot call reusable workflows located in private repositories.
 
+## Security Considerations
+
+- **Shared App credentials:** Every repository can read the App private key (`RELEASE_APP_PRIVATE_KEY`), and the App is installed on all repositories. Anyone with write access to any `dentech-floss` repository could therefore mint a token for another repository or copy the key.
+- **Accepted risk:** The App's permissions are strictly limited to writing branches and pull requests. The default branch (`master`) in every repository is protected by the `default-branch-review` ruleset and requires a human approval before merging. Furthermore, everyone with write access already has write access to these repositories.
+- **Residual risk & mitigation:** A copied key would keep working after a contributor leaves. To mitigate this, the App is part of the quarterly access review, and the private key is rotated whenever someone with write access to `dentech-floss` leaves.
+
 ## Limitations
 
 - **Patch and minor bumps only:** Major version bumps are not supported because Go modules require a `/vN` module path change in `go.mod`, which is a manual process.

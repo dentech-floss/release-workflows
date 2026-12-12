@@ -24,6 +24,9 @@ jobs:
   prepare:
     name: Prepare release PR
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-prepare-${{ github.repository }}
+      cancel-in-progress: false
     steps:
       - name: Refuse to run unless triggered on default branch
         env:
